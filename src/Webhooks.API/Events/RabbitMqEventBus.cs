@@ -37,6 +37,20 @@ public class RabbitMqEventBus(
         logger.LogInformation("Subscribed to event type: {EventType}", eventType);
     }
 
+    public async Task SubscribeAsyncWithHandlerAsync<TEvent>(string eventType, IEventHandler<TEvent> handler, CancellationToken ct = default)
+        where TEvent : class
+    {
+        _handlers[eventType] = async (data, token) =>
+        {
+            if (data is TEvent typedData)
+            {
+                await handler.HandleAsync(typedData, token);
+            }
+        };
+        logger.LogInformation("Subscribed to event type: {EventType} with handler {HandlerType}", 
+            eventType, typeof(TEvent).Name);
+    }
+
     public async Task StartAsync(CancellationToken ct)
     {
         await EnsureConnectionAsync(ct);

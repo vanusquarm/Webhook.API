@@ -16,6 +16,7 @@ builder.Services.AddScoped<EventIngestor>();
 builder.Services.AddScoped<IWebhooksRetriever, WebhooksRetriever>();
 builder.Services.AddScoped<IWebhooksSender, WebhooksSender>();
 builder.Services.AddScoped<IGrantUrlTesterService, GrantUrlTesterService>();
+builder.Services.AddScoped<IPaymentStatusService, PaymentStatusService>();
 builder.Services.AddAuthentication("Bearer")
     .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, SimpleTokenAuthHandler>("Bearer", null);
 
@@ -33,10 +34,10 @@ builder.Services.AddSingleton<IConnectionFactory>(sp =>
 
 builder.Services
     .AddRabbitMqEventBus("eventbus")
-    .AddSubscription<object>("payment.succeeded", HandlePaymentEvent)
-    .AddSubscription<object>("payment.failed", HandlePaymentEvent)
-    .AddSubscription<object>("payment.refunded", HandlePaymentEvent)
-    .AddSubscription<object>("payment.dispute.created", HandlePaymentEvent);
+    .AddSubscription<PaymentSucceededEvent, PaymentSucceededEventHandler>()
+    .AddSubscription<PaymentFailedEvent, PaymentFailedEventHandler>()
+    .AddSubscription<PaymentRefundedEvent, PaymentRefundedEventHandler>()
+    .AddSubscription<PaymentDisputeCreatedEvent, PaymentDisputeCreatedEventHandler>();
 
 builder.Services.AddHostedService<DeliveryDispatcher>();
 
@@ -66,9 +67,3 @@ if (app.Environment.IsDevelopment())
 
 app.Run();
 
-// Event handlers
-async Task HandlePaymentEvent(object eventData, CancellationToken ct)
-{
-    // Event handling logic
-    await Task.CompletedTask;
-}
