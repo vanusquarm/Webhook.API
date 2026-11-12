@@ -1,7 +1,6 @@
 using System.Text.Json;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
-using Webhooks.API.Model;
 using Webhooks.API.Services;
 
 namespace Webhooks.API.Events;
@@ -13,6 +12,13 @@ public static class Topology
     public const string DeadExchange = "payments.dlx";
     public const string DeadQueue = "webhooks.payments.dead";
     public const string BindingKey = "payment.#";
+
+    public static async Task DeclareAsync(IChannel channel, CancellationToken ct)
+    {
+        await channel.ExchangeDeclareAsync(Exchange, ExchangeType.Topic, durable: true, cancellationToken: ct);
+        await channel.QueueDeclareAsync(Queue, durable: true, exclusive: false, autoDelete: false, cancellationToken: ct);
+        await channel.QueueBindAsync(Queue, Exchange, BindingKey, cancellationToken: ct);
+    }
 }
 
 public class PaymentEventConsumer(
@@ -54,7 +60,6 @@ public class PaymentEventConsumer(
             }
             catch (Exception ex) when (ex is JsonException or ArgumentException)
             {
-                // Malformed messages can never succeed; dead-letter instead of looping.
                 logger.LogError(ex, "Rejecting invalid message {Key}", ea.RoutingKey);
                 await channel.BasicNackAsync(ea.DeliveryTag, false, requeue: false);
             }
@@ -85,15 +90,11 @@ public class PaymentEventConsumer(
 
     private async Task HandleAsync(string type, ReadOnlyMemory<byte> body)
     {
-        if (!PaymentEventTypes.All.Contains(type))
-            throw new ArgumentException($"Unknown event type {type}");
-
-        var msg = JsonSerializer.Deserialize<PaymentMessage>(body.Span, Json)
+        var msg = JsonSerializer.Deserialize<object>(body.Span, Json)
             ?? throw new JsonException("Empty message");
-        if (string.IsNullOrWhiteSpace(msg.EventId) || string.IsNullOrWhiteSpace(msg.MerchantId))
-            throw new ArgumentException("EventId and MerchantId are required");
 
         using var scope = scopeFactory.CreateScope();
         await scope.ServiceProvider.GetRequiredService<EventIngestor>().IngestAsync(type, msg);
     }
 }
+
