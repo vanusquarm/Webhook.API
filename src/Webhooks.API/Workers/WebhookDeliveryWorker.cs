@@ -22,7 +22,7 @@ namespace Webhooks.API.Workers;
 /// Multiple instances can run independently (stateless design).
 /// </summary>
 public class WebhookDeliveryWorker(
-    WebhooksContext context,
+    IServiceProvider serviceProvider,
     IHttpClientFactory httpClientFactory,
     ILogger<WebhookDeliveryWorker> logger) : BackgroundService
 {
@@ -64,13 +64,16 @@ public class WebhookDeliveryWorker(
     /// </summary>
     private async Task ProcessPendingDeliveriesAsync(CancellationToken ct)
     {
+        using var scope = serviceProvider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<WebhooksContext>();
+
         // Find deliveries ready for delivery:
         // 1. Not yet successful
         // 2. No next retry scheduled, or next retry time has passed
         var pendingDeliveries = await context.WebhookDeliveries
-            .Include(d => d.Subscription)!
+            .Include(d => d.Subscription!)
                 .ThenInclude(s => s.Endpoint)
-            .Include(d => d.Subscription)!
+            .Include(d => d.Subscription!)
                 .ThenInclude(s => s.Application)
             .Include(d => d.PaymentEvent)
             .Where(d => !d.IsSuccessful &&
@@ -85,14 +88,14 @@ public class WebhookDeliveryWorker(
 
         logger.LogDebug("Processing {Count} pending webhook deliveries", pendingDeliveries.Count);
 
-        var tasks = pendingDeliveries.Select(d => SendWebhookAsync(d, ct));
+        var tasks = pendingDeliveries.Select(d => SendWebhookAsync(d, context, ct));
         await Task.WhenAll(tasks);
     }
 
     /// <summary>
     /// Sends a single webhook delivery.
     /// </summary>
-    private async Task SendWebhookAsync(WebhookDelivery delivery, CancellationToken ct)
+    private async Task SendWebhookAsync(WebhookDelivery delivery, WebhooksContext context, CancellationToken ct)
     {
         var endpoint = delivery.Subscription?.Endpoint;
         var application = delivery.Subscription?.Application;
@@ -176,7 +179,7 @@ public class WebhookDeliveryWorker(
                     "(status {StatusCode}, {DurationMs}ms)",
                     delivery.DeliveryId, endpoint.EndpointId, statusCode, durationMs);
 
-                await MarkDeliverySuccessfulAsync(delivery, statusCode.Value, responseBody, durationMs, ct);
+                await MarkDeliverySuccessfulAsync(delivery, statusCode.Value, responseBody, durationMs, context, ct);
             }
             else
             {
@@ -185,10 +188,10 @@ public class WebhookDeliveryWorker(
                     "Webhook delivery {DeliveryId} to {EndpointId} failed with status {StatusCode}",
                     delivery.DeliveryId, endpoint.EndpointId, statusCode);
 
-                await ScheduleRetryAsync(delivery, statusCode.Value, responseBody, durationMs, errorMessage, ct);
+                await ScheduleRetryAsync(delivery, statusCode.Value, responseBody, durationMs, errorMessage, context, ct);
             }
         }
-        catch (OperationCanceledException ex)
+        catch (OperationCanceledException)
         {
             durationMs = (int)(DateTime.UtcNow - startTime).TotalMilliseconds;
             errorMessage = "Request timeout";
@@ -196,7 +199,7 @@ public class WebhookDeliveryWorker(
                 "Webhook delivery {DeliveryId} to {EndpointId} timed out after {DurationMs}ms",
                 delivery.DeliveryId, endpoint.CallbackUrl, durationMs);
 
-            await ScheduleRetryAsync(delivery, 0, null, durationMs, errorMessage, ct);
+            await ScheduleRetryAsync(delivery, 0, null, durationMs, errorMessage, context, ct);
         }
         catch (HttpRequestException ex)
         {
@@ -206,7 +209,7 @@ public class WebhookDeliveryWorker(
                 "Webhook delivery {DeliveryId} to {EndpointId} failed: {ErrorMessage}",
                 delivery.DeliveryId, endpoint.CallbackUrl, ex.Message);
 
-            await ScheduleRetryAsync(delivery, 0, null, durationMs, errorMessage, ct);
+            await ScheduleRetryAsync(delivery, 0, null, durationMs, errorMessage, context, ct);
         }
         catch (Exception ex)
         {
@@ -216,7 +219,7 @@ public class WebhookDeliveryWorker(
                 "Unexpected error in webhook delivery {DeliveryId}: {ErrorMessage}",
                 delivery.DeliveryId, errorMessage);
 
-            await ScheduleRetryAsync(delivery, 0, null, durationMs, errorMessage, ct);
+            await ScheduleRetryAsync(delivery, 0, null, durationMs, errorMessage, context, ct);
         }
     }
 
@@ -228,6 +231,7 @@ public class WebhookDeliveryWorker(
         int statusCode,
         string? responseBody,
         int durationMs,
+        WebhooksContext context,
         CancellationToken ct)
     {
         var attempt = new DeliveryAttempt
@@ -259,6 +263,7 @@ public class WebhookDeliveryWorker(
         string? responseBody,
         int durationMs,
         string? errorMessage,
+        WebhooksContext context,
         CancellationToken ct)
     {
         var attempt = new DeliveryAttempt
@@ -314,7 +319,7 @@ public class WebhookDeliveryWorker(
 /// Dispatcher background worker for event dispatch (separate from delivery).
 /// </summary>
 public class EventDispatchWorker(
-    EventDispatchService dispatcher,
+    IServiceProvider serviceProvider,
     ILogger<EventDispatchWorker> logger) : BackgroundService
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
@@ -327,6 +332,8 @@ public class EventDispatchWorker(
         {
             try
             {
+                using var scope = serviceProvider.CreateScope();
+                var dispatcher = scope.ServiceProvider.GetRequiredService<EventDispatchService>();
                 await dispatcher.DispatchPendingEventsAsync(ct);
                 await Task.Delay(PollInterval, ct);
             }

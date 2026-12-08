@@ -76,7 +76,7 @@ public class PaymentEventIngestorService(
             logger.LogWarning("Duplicate event {EventId} detected during insert", eventId);
             var existing2 = await context.IngestedPaymentEvents
                 .FirstOrDefaultAsync(e => e.EventId == eventId, ct);
-            return existing2?.PaymentEventId ?? throw ex;
+            return existing2?.PaymentEventId ?? throw new InvalidOperationException($"Failed to ingest event {eventId}", ex);
         }
     }
 
