@@ -1,6 +1,8 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using Webhooks.API.Events;
 using Webhooks.API.Extensions;
 using Webhooks.API.Infrastructure;
 using Webhooks.API.Model;
@@ -87,6 +89,28 @@ public static class WebHooksApi
             return TypedResults.NotFound($"Subscriptions {id} not found");
         });
 
+        api.MapPost("/publish", async Task<Results<Accepted, BadRequest<string>>> (
+            PublishEventRequest request,
+            IEventBus eventBus,
+            CancellationToken ct) =>
+        {
+            var eventType = request.EventType?.Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(eventType) || !eventType.StartsWith("payment.") || eventType.Length == "payment.".Length)
+            {
+                return TypedResults.BadRequest("EventType must be a routing key starting with 'payment.' (e.g. payment.succeeded)");
+            }
+
+            if (request.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+            {
+                return TypedResults.BadRequest("Payload is required");
+            }
+
+            await eventBus.PublishAsync(eventType, request.Payload, ct);
+            return TypedResults.Accepted($"/api/webhooks/publish/{eventType}");
+        }).RequireAuthorization();
+
         return api;
     }
 }
+
+public record PublishEventRequest(string EventType, JsonElement Payload);

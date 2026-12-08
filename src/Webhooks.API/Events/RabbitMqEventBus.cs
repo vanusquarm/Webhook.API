@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 
@@ -10,8 +11,12 @@ public class RabbitMqEventBus(
 {
     private IConnection? _connection;
     private IChannel? _channel;
-    private readonly Dictionary<string, Func<object, CancellationToken, Task>> _handlers = new();
+    private readonly Dictionary<string, Func<ReadOnlyMemory<byte>, CancellationToken, Task>> _handlers = new();
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions DeserializationOptions = new(JsonOptions)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
 
     public async Task PublishAsync(string eventType, object eventData, CancellationToken ct = default)
     {
@@ -29,10 +34,9 @@ public class RabbitMqEventBus(
     {
         _handlers[eventType] = async (data, token) =>
         {
-            if (data is TEvent typedData)
-            {
-                await handler(typedData, token);
-            }
+            var typedData = JsonSerializer.Deserialize<TEvent>(data.Span, DeserializationOptions)
+                ?? throw new JsonException($"Event {eventType} was null.");
+            await handler(typedData, token);
         };
         logger.LogInformation("Subscribed to event type: {EventType}", eventType);
     }
@@ -40,13 +44,7 @@ public class RabbitMqEventBus(
     public async Task SubscribeAsyncWithHandlerAsync<TEvent>(string eventType, IEventHandler<TEvent> handler, CancellationToken ct = default)
         where TEvent : class
     {
-        _handlers[eventType] = async (data, token) =>
-        {
-            if (data is TEvent typedData)
-            {
-                await handler.HandleAsync(typedData, token);
-            }
-        };
+        await SubscribeAsync<TEvent>(eventType, handler.HandleAsync, ct);
         logger.LogInformation("Subscribed to event type: {EventType} with handler {HandlerType}", 
             eventType, typeof(TEvent).Name);
     }
@@ -64,11 +62,7 @@ public class RabbitMqEventBus(
                 var eventType = ea.RoutingKey;
                 if (_handlers.TryGetValue(eventType, out var handler))
                 {
-                    var eventData = JsonSerializer.Deserialize<object>(ea.Body.Span, JsonOptions);
-                    if (eventData != null)
-                    {
-                        await handler(eventData, ct);
-                    }
+                    await handler(ea.Body, ct);
                 }
                 await _channel!.BasicAckAsync(ea.DeliveryTag, false, ct);
             }

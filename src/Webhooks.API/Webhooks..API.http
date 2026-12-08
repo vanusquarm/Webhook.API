@@ -1,0 +1,50 @@
+@baseUrl = http://localhost:5200
+@userToken = example-user
+@subscriptionId = 1
+@subscriberUrl = https://subscriber.example.com/webhooks
+@grantUrl = https://subscriber.example.com/webhooks/grant
+@subscriberToken = replace-with-subscriber-token
+
+### Create a subscription
+# The grant URL must accept an OPTIONS request and return a 2xx response.
+POST {{baseUrl}}/api/webhooks/
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "url": "{{subscriberUrl}}",
+  "grantUrl": "{{grantUrl}}",
+  "token": "{{subscriberToken}}",
+  "event": "PaymentSucceeded"
+}
+
+### List subscriptions
+GET {{baseUrl}}/api/webhooks/
+Authorization: Bearer {{userToken}}
+
+### Get a subscription
+GET {{baseUrl}}/api/webhooks/{{subscriptionId}}
+Authorization: Bearer {{userToken}}
+
+### Publish a payment event
+POST {{baseUrl}}/api/webhooks/publish
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "eventType": "payment.succeeded",
+  "payload": {
+    "paymentId": "pay_123",
+    "merchantId": "merchant_456",
+    "correlationId": "corr_789",
+    "occurredAt": "2026-12-08T12:27:00Z",
+    "provider": "MobileMoney",
+    "amount": 25.50,
+    "currency": "USD",
+    "metadata": {}
+  }
+}
+
+### Delete a subscription (set subscriptionId to an existing ID)
+DELETE {{baseUrl}}/api/webhooks/{{subscriptionId}}
+Authorization: Bearer {{userToken}}

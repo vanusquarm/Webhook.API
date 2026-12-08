@@ -107,37 +107,3 @@ public class PaymentRefundedEventHandler(
         }
     }
 }
-
-public class PaymentDisputeCreatedEventHandler(
-    IPaymentStatusService paymentStatusService,
-    IWebhooksSender webhooksSender,
-    IWebhooksRetriever retriever,
-    ILogger<PaymentDisputeCreatedEventHandler> logger) : IEventHandler<PaymentDisputeCreatedEvent>
-{
-    public async Task HandleAsync(PaymentDisputeCreatedEvent @event, CancellationToken ct)
-    {
-        logger.LogWarning(
-            "Processing payment dispute event for {PaymentId} from {Provider}",
-            @event.PaymentId, @event.Provider);
-
-        await paymentStatusService.RecordPaymentAsync(@event, ct);
-
-        var subscriptions = await retriever.GetSubscriptionsOfType(Model.WebhookType.PaymentDisputed);
-        if (subscriptions.Any())
-        {
-            var webhookData = new Model.WebhookData(
-                Id: @event.PaymentId,
-                Type: "payment.dispute.created",
-                CreatedAt: @event.OccurredAt,
-                Data: new
-                {
-                    @event.PaymentId,
-                    @event.MerchantId,
-                    @event.DisputeReason,
-                    Provider = @event.Provider.ToString()
-                });
-
-            await webhooksSender.SendAll(subscriptions, webhookData);
-        }
-    }
-}

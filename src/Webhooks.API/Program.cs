@@ -19,16 +19,21 @@ builder.Services.AddScoped<IGrantUrlTesterService, GrantUrlTesterService>();
 builder.Services.AddScoped<IPaymentStatusService, PaymentStatusService>();
 builder.Services.AddAuthentication("Bearer")
     .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, SimpleTokenAuthHandler>("Bearer", null);
+builder.Services.AddAuthorization();
 
 builder.Services.AddSingleton<IConnectionFactory>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>().GetSection("RabbitMQ");
+    var host = cfg["Host"] ?? "localhost";
+    var useTls = bool.Parse(cfg["UseTls"] ?? "false");
     return new ConnectionFactory
     {
-        HostName = cfg["Host"] ?? "localhost",
+        HostName = host,
+        VirtualHost = cfg["VirtualHost"] ?? "/",
         Port = int.Parse(cfg["Port"] ?? "5672"),
         UserName = cfg["UserName"] ?? "guest",
-        Password = cfg["Password"] ?? "guest"
+        Password = cfg["Password"] ?? "guest",
+        Ssl = new SslOption { Enabled = useTls, ServerName = host }
     };
 });
 
@@ -36,18 +41,15 @@ builder.Services
     .AddRabbitMqEventBus("eventbus")
     .AddSubscription<PaymentSucceededEvent, PaymentSucceededEventHandler>()
     .AddSubscription<PaymentFailedEvent, PaymentFailedEventHandler>()
-    .AddSubscription<PaymentRefundedEvent, PaymentRefundedEventHandler>()
-    .AddSubscription<PaymentDisputeCreatedEvent, PaymentDisputeCreatedEventHandler>();
-
-builder.Services.AddHostedService<DeliveryDispatcher>();
+    .AddSubscription<PaymentRefundedEvent, PaymentRefundedEventHandler>();
 
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
     await scope.ServiceProvider.GetRequiredService<WebhooksContext>().Database.EnsureCreatedAsync();
 
-app.UseAuthentication();
-app.UseAuthorization();
+// app.UseAuthentication();
+// app.UseAuthorization();
 
 app.MapWebHooksApiV1();
 

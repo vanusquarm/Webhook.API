@@ -142,10 +142,6 @@ public class PaymentStatusService(
             tracking.Status = PaymentStatus.Refunded;
             tracking.Amount = pre.RefundAmount * -1;
         }
-        else if (@event is PaymentDisputeCreatedEvent pde)
-        {
-            tracking.Status = PaymentStatus.Disputed;
-        }
     }
 
     private static PaymentStatus GetStatusFromEvent(PaymentEvent @event)
@@ -155,7 +151,6 @@ public class PaymentStatusService(
             PaymentSucceededEvent => PaymentStatus.Completed,
             PaymentFailedEvent => PaymentStatus.Failed,
             PaymentRefundedEvent => PaymentStatus.Refunded,
-            PaymentDisputeCreatedEvent => PaymentStatus.Disputed,
             _ => PaymentStatus.Pending
         };
     }

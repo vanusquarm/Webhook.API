@@ -16,7 +16,7 @@ public static class WebhookSecurity
     {
         var key = Encoding.UTF8.GetBytes(secret);
         var hash = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes($"{timestamp}.{body}"));
-        return "v1=" + Convert.ToHexStringLower(hash);
+        return "v1=" + Convert.ToHexString(hash).ToLowerInvariant();
     }
 
     // Blocks non-HTTPS and internal addresses (SSRF) unless private targets are explicitly allowed.

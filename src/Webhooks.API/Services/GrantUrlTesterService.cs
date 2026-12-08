@@ -21,7 +21,7 @@ public class GrantUrlTesterService : IGrantUrlTesterService
         try
         {
             using var client = _httpClientFactory.CreateClient("webhooks");
-            using var request = new HttpRequestMessage(HttpMethod.Get, grantUrl);
+            using var request = new HttpRequestMessage(HttpMethod.Options, grantUrl);
             
             if (!string.IsNullOrEmpty(token))
             {

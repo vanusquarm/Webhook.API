@@ -1,3 +1,4 @@
+using System.Reflection;
 using RabbitMQ.Client;
 using Webhooks.API.Events;
 
@@ -16,9 +17,15 @@ public static class EventBusExtensions
 public interface IEventBusBuilder
 {
     IEventBusBuilder AddSubscription<TEvent>(string eventType, Func<TEvent, CancellationToken, Task> handler);
-    IEventBusBuilder AddSubscription<TEvent, THandler>() 
+    IEventBusBuilder AddSubscription<TEvent, THandler>(string? eventType = null) 
         where TEvent : class 
         where THandler : class, IEventHandler<TEvent>;
+}
+
+[AttributeUsage(AttributeTargets.Class, Inherited = false)]
+public sealed class EventRoutingKeyAttribute(string routingKey) : Attribute
+{
+    public string RoutingKey { get; } = routingKey;
 }
 
 public class EventBusBuilder(IServiceCollection services) : IEventBusBuilder
@@ -32,11 +39,12 @@ public class EventBusBuilder(IServiceCollection services) : IEventBusBuilder
         return this;
     }
 
-    public IEventBusBuilder AddSubscription<TEvent, THandler>()
+    public IEventBusBuilder AddSubscription<TEvent, THandler>(string? eventType = null)
         where TEvent : class
         where THandler : class, IEventHandler<TEvent>
     {
-        var eventType = typeof(TEvent).Name;
+        eventType ??= typeof(TEvent).GetCustomAttribute<EventRoutingKeyAttribute>()?.RoutingKey
+            ?? typeof(TEvent).Name;
         _subscriptions.Add((eventType, typeof(THandler), null));
         services.AddScoped<THandler>();
         services.AddSingleton(new EventHandlerSubscription(eventType, typeof(TEvent), typeof(THandler)));
@@ -78,7 +86,7 @@ public class EventBusHostedService(
                     if (eventTypeArg != null)
                     {
                         var genericMethod = subscribeMethod.MakeGenericMethod(eventTypeArg);
-                        await (Task)genericMethod.Invoke(eventBus, new object[] { eventType, handler })!;
+                        await (Task)genericMethod.Invoke(eventBus, new object[] { eventType, handler, ct })!;
                     }
                 }
             }
@@ -93,22 +101,10 @@ public class EventBusHostedService(
         {
             try
             {
-                var handlerInstance = serviceProvider.GetService(subscription.HandlerType);
-                if (handlerInstance == null)
-                {
-                    logger.LogError("Could not resolve handler {HandlerType}", subscription.HandlerType.Name);
-                    continue;
-                }
-
-                var subscribeMethod = eventBus.GetType()
-                    .GetMethods()
-                    .FirstOrDefault(m => m.Name == "SubscribeAsyncWithHandlerAsync" && m.IsGenericMethodDefinition);
-
-                if (subscribeMethod != null)
-                {
-                    var genericMethod = subscribeMethod.MakeGenericMethod(subscription.EventType_Clr);
-                    await (Task)genericMethod.Invoke(eventBus, new[] { subscription.EventType, handlerInstance })!;
-                }
+                var subscribeMethod = typeof(EventBusHostedService)
+                    .GetMethod(nameof(RegisterHandlerAsync), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .MakeGenericMethod(subscription.EventType_Clr);
+                await (Task)subscribeMethod.Invoke(this, new object[] { subscription, ct })!;
             }
             catch (Exception ex)
             {
@@ -122,6 +118,17 @@ public class EventBusHostedService(
         }
 
         await Task.Delay(Timeout.Infinite, ct);
+    }
+
+    private Task RegisterHandlerAsync<TEvent>(EventHandlerSubscription subscription, CancellationToken ct)
+        where TEvent : class
+    {
+        return eventBus.SubscribeAsync<TEvent>(subscription.EventType, async (eventData, token) =>
+        {
+            await using var scope = serviceProvider.CreateAsyncScope();
+            var handler = (IEventHandler<TEvent>)scope.ServiceProvider.GetRequiredService(subscription.HandlerType);
+            await handler.HandleAsync(eventData, token);
+        }, ct);
     }
 
     public override async Task StopAsync(CancellationToken ct)
