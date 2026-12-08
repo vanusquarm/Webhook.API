@@ -4,5 +4,5 @@ namespace Webhooks.API.Services;
 
 public interface IWebhooksSender
 {
-    Task SendAll(IEnumerable<WebhookSubscription> receivers, WebhookData data);
+    Task SendAll(IEnumerable<LegacyWebhookSubscription> receivers, WebhookData data);
 }

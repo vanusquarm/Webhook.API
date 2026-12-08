@@ -19,17 +19,17 @@ public static class WebHooksApi
         api.MapGet("/", async (WebhooksContext context, ClaimsPrincipal user) =>
         {
             var userId = user.GetUserId();
-            var data = await context.Subscriptions.Where(s => s.UserId == userId).ToListAsync();
+            var data = await context.LegacySubscriptions.Where(s => s.UserId == userId).ToListAsync();
             return TypedResults.Ok((object)data);
         });
 
-        api.MapGet("/{id:int}", async Task<Results<Ok<WebhookSubscription>, NotFound<string>>> (
+        api.MapGet("/{id:int}", async Task<Results<Ok<LegacyWebhookSubscription>, NotFound<string>>> (
             WebhooksContext context,
             ClaimsPrincipal user,
             int id) =>
         {
             var userId = user.GetUserId();
-            var subscription = await context.Subscriptions
+            var subscription = await context.LegacySubscriptions
                 .Where(s => s.Id == id && s.UserId == userId)
                 .FirstOrDefaultAsync();
             if (subscription != null)
@@ -49,7 +49,7 @@ public static class WebHooksApi
 
             if (grantOk)
             {
-                var subscription = new WebhookSubscription()
+                var subscription = new LegacyWebhookSubscription()
                 {
                     Date = DateTime.UtcNow,
                     DestUrl = request.Url,
@@ -75,7 +75,7 @@ public static class WebHooksApi
             int id) =>
         {
             var userId = user.GetUserId();
-            var subscription = await context.Subscriptions
+            var subscription = await context.LegacySubscriptions
                 .Where(s => s.Id == id && s.UserId == userId)
                 .FirstOrDefaultAsync();
 

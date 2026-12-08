@@ -6,7 +6,7 @@ namespace Webhooks.API.Services;
 
 public class WebhooksSender(IHttpClientFactory httpClientFactory, ILogger<WebhooksSender> logger) : IWebhooksSender
 {
-    public async Task SendAll(IEnumerable<WebhookSubscription> receivers, WebhookData data)
+    public async Task SendAll(IEnumerable<LegacyWebhookSubscription> receivers, WebhookData data)
     {
         var client = httpClientFactory.CreateClient("webhooks");
         var json = JsonSerializer.Serialize(data);
@@ -14,7 +14,7 @@ public class WebhooksSender(IHttpClientFactory httpClientFactory, ILogger<Webhoo
         await Task.WhenAll(tasks);
     }
 
-    private async Task OnSendData(WebhookSubscription subs, string jsonData, HttpClient client)
+    private async Task OnSendData(LegacyWebhookSubscription subs, string jsonData, HttpClient client)
     {
         try
         {

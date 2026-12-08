@@ -10,7 +10,10 @@ public enum WebhookType
     PaymentDisputed = 3
 }
 
-public class WebhookSubscription
+/// <summary>
+/// Legacy webhook subscription model (kept for backward compatibility)
+/// </summary>
+public class LegacyWebhookSubscription
 {
     public int Id { get; set; }
     public WebhookType Type { get; set; }
