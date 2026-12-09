@@ -57,6 +57,7 @@ public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Exception
         {
             UnauthorizedAccessException => HttpStatusCode.Unauthorized,
             SecurityTokenException => HttpStatusCode.BadRequest,
+            BadHttpRequestException => HttpStatusCode.BadRequest,
             ArgumentException => HttpStatusCode.BadRequest,
             InvalidOperationException => HttpStatusCode.BadRequest,
             _ => HttpStatusCode.InternalServerError

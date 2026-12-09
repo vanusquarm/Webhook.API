@@ -38,6 +38,8 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("Bearer", policy =>
         policy.AddAuthenticationSchemes("Bearer").RequireAuthenticatedUser());
 });
+builder.Services.ConfigureHttpJsonOptions(o =>
+    o.SerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles);
 builder.Services.AddApiValidation();
 
 builder.Services.AddSingleton<IConnectionFactory>(sp =>

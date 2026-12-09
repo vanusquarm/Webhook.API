@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Webhooks.API.Infrastructure;
@@ -162,7 +163,7 @@ public static class WebhookSubscriptionApi
         logger.LogInformation("Registered webhook endpoint {EndpointId} for application {ApplicationId}",
             endpoint.EndpointId, applicationId);
 
-        return Results.Created($"/api/webhooks/applications/{applicationId}/endpoints/{endpoint.EndpointId}", endpoint);
+        return Results.Created($"/api/webhooks/applications/{applicationId}/endpoints/{endpoint.EndpointId}", EndpointResponse.From(endpoint));
     }
 
     private static async Task<IResult> ListEndpointsAsync(
@@ -173,7 +174,7 @@ public static class WebhookSubscriptionApi
         var endpoints = await context.WebhookEndpoints
             .Where(e => e.ApplicationId == applicationId)
             .ToListAsync(ct);
-        return Results.Ok(endpoints);
+        return Results.Ok(endpoints.Select(EndpointResponse.From));
     }
 
     private static async Task<IResult> UpdateEndpointAsync(
@@ -202,7 +203,7 @@ public static class WebhookSubscriptionApi
         context.Update(endpoint);
         await context.SaveChangesAsync(ct);
 
-        return Results.Ok(endpoint);
+        return Results.Ok(EndpointResponse.From(endpoint));
     }
 
     private static async Task<IResult> DeleteEndpointAsync(
@@ -404,7 +405,7 @@ public static class WebhookSubscriptionApi
         try
         {
             var paymentEventId = await ingestor.IngestEventAsync(
-                request.EventType, request.EventId, request.Payload, ct);
+                request.EventType, request.EventId, request.Payload.GetRawText(), ct);
             return Results.Accepted($"/api/webhooks/events/{paymentEventId}");
         }
         catch (ArgumentException ex)
@@ -433,4 +434,16 @@ public record RegisterEndpointRequest(string CallbackUrl, string? Description = 
 public record UpdateEndpointRequest(string? CallbackUrl = null, string? Description = null, bool? IsActive = null);
 public record SubscribeRequest(string EndpointId, List<string> EventPatterns);
 public record UpdateSubscriptionRequest(string? EventPattern = null, bool? IsActive = null);
-public record IngestEventRequest(string EventType, string EventId, string Payload);
+public record EndpointResponse(
+    string EndpointId,
+    string ApplicationId,
+    string CallbackUrl,
+    string? Description,
+    bool IsActive,
+    DateTime CreatedAt,
+    DateTime UpdatedAt)
+{
+    public static EndpointResponse From(WebhookEndpoint e) => new(
+        e.EndpointId, e.ApplicationId, e.CallbackUrl, e.Description, e.IsActive, e.CreatedAt, e.UpdatedAt);
+}
+public record IngestEventRequest(string EventType, string EventId, JsonElement Payload);
