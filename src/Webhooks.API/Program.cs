@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using RabbitMQ.Client;
 using Webhooks.API;
 using Webhooks.API.Events;
+using Webhooks.API.Extensions;
 using Webhooks.API.Infrastructure;
 using Webhooks.API.Model;
 using Webhooks.API.Services;
@@ -32,7 +33,12 @@ builder.Services.AddHostedService<WebhookDeliveryWorker>();
 
 builder.Services.AddAuthentication("Bearer")
     .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, SimpleTokenAuthHandler>("Bearer", null);
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("Bearer", policy =>
+        policy.AddAuthenticationSchemes("Bearer").RequireAuthenticatedUser());
+});
+builder.Services.AddApiValidation();
 
 builder.Services.AddSingleton<IConnectionFactory>(sp =>
 {
@@ -82,6 +88,8 @@ using (var scope = app.Services.CreateScope())
         await context.SaveChangesAsync();
     }
 }
+
+app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 app.UseAuthentication();
 app.UseAuthorization();
