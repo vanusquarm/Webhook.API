@@ -1,8 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using RabbitMQ.Client;
 using Webhooks.API;
-using Webhooks.API.Events;
 using Webhooks.API.Extensions;
 using Webhooks.API.Infrastructure;
 using Webhooks.API.Model;
@@ -16,14 +14,6 @@ builder.Services.AddDbContext<WebhooksContext>(o =>
 builder.Services.AddHttpClient("webhooks", c => c.Timeout = TimeSpan.FromSeconds(10))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
-// Legacy services (for backward compatibility)
-builder.Services.AddScoped<EventIngestor>();
-builder.Services.AddScoped<IWebhooksRetriever, WebhooksRetriever>();
-builder.Services.AddScoped<IWebhooksSender, WebhooksSender>();
-builder.Services.AddScoped<IGrantUrlTesterService, GrantUrlTesterService>();
-builder.Services.AddScoped<IPaymentStatusService, PaymentStatusService>();
-
-// New subscription platform services
 builder.Services.AddScoped<EventDispatchService>();
 builder.Services.AddScoped<PaymentEventIngestorService>();
 
@@ -41,28 +31,6 @@ builder.Services.AddAuthorization(options =>
 builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles);
 builder.Services.AddApiValidation();
-
-builder.Services.AddSingleton<IConnectionFactory>(sp =>
-{
-    var cfg = sp.GetRequiredService<IConfiguration>().GetSection("RabbitMQ");
-    var host = cfg["Host"] ?? "localhost";
-    var useTls = bool.Parse(cfg["UseTls"] ?? "false");
-    return new ConnectionFactory
-    {
-        HostName = host,
-        VirtualHost = cfg["VirtualHost"] ?? "/",
-        Port = int.Parse(cfg["Port"] ?? "5672"),
-        UserName = cfg["UserName"] ?? "guest",
-        Password = cfg["Password"] ?? "guest",
-        Ssl = new SslOption { Enabled = useTls, ServerName = host }
-    };
-});
-
-builder.Services
-    .AddRabbitMqEventBus("eventbus")
-    .AddSubscription<PaymentSucceededEvent, PaymentSucceededEventHandler>()
-    .AddSubscription<PaymentFailedEvent, PaymentFailedEventHandler>()
-    .AddSubscription<PaymentRefundedEvent, PaymentRefundedEventHandler>();
 
 var app = builder.Build();
 
@@ -96,10 +64,6 @@ app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
 
-// Map legacy API (for backward compatibility)
-app.MapWebHooksApiV1();
-
-// Map new subscription API
 app.MapWebhookSubscriptionApi();
 
 if (app.Environment.IsDevelopment())

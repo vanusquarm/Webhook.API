@@ -5,10 +5,6 @@ namespace Webhooks.API.Infrastructure;
 
 public class WebhooksContext(DbContextOptions<WebhooksContext> options) : DbContext(options)
 {
-    public DbSet<LegacyWebhookSubscription> LegacySubscriptions => Set<LegacyWebhookSubscription>();
-    public DbSet<PaymentStatusTracking> PaymentStatuses => Set<PaymentStatusTracking>();
-
-    // New tables
     public DbSet<Application> Applications => Set<Application>();
     public DbSet<WebhookEndpoint> WebhookEndpoints => Set<WebhookEndpoint>();
     public DbSet<SupportedEventType> SupportedEventTypes => Set<SupportedEventType>();
@@ -20,26 +16,6 @@ public class WebhooksContext(DbContextOptions<WebhooksContext> options) : DbCont
 
     protected override void OnModelCreating(ModelBuilder b)
     {
-        // Legacy subscription model (kept for backward compatibility)
-        b.Entity<LegacyWebhookSubscription>(e =>
-        {
-            e.ToTable("LegacySubscriptions");
-            e.HasKey(x => x.Id);
-            e.Property(x => x.Type).HasConversion<int>();
-        });
-
-        b.Entity<PaymentStatusTracking>(e =>
-        {
-            e.ToTable("PaymentStatusTracking");
-            e.HasKey(x => x.Id);
-            e.Property(x => x.Provider).HasConversion<int>();
-            e.Property(x => x.Status).HasConversion<int>();
-            e.HasIndex(x => x.PaymentId);
-            e.HasIndex(x => x.MerchantId);
-            e.HasIndex(x => x.CorrelationId);
-            e.HasIndex(x => new { x.Provider, x.Status });
-        });
-
         // Application
         b.Entity<Application>(e =>
         {
