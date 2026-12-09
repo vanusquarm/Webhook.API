@@ -144,7 +144,7 @@ public class WebhookDeliveryWorker(
                 eventType = paymentEvent.EventType,
                 timestamp = timestamp,
                 attempt = delivery.AttemptCount + 1,
-                data = paymentEvent.Payload  // Assuming Payload is JSON string
+                data = ParsePayload(paymentEvent.Payload)
             };
 
             var jsonPayload = JsonSerializer.Serialize(payload);
@@ -309,6 +309,20 @@ public class WebhookDeliveryWorker(
         await context.DeliveryAttempts.AddAsync(attempt, ct);
         context.Update(delivery);
         await context.SaveChangesAsync(ct);
+    }
+
+    // Payloads are stored as JSON text; embed them as JSON rather than as an escaped string.
+    private static object? ParsePayload(string payload)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(payload);
+            return doc.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            return payload;
+        }
     }
 
     private static string GenerateId(string prefix) =>
