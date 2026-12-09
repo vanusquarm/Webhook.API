@@ -10,7 +10,7 @@ public class WebhooksContext(DbContextOptions<WebhooksContext> options) : DbCont
     public DbSet<SupportedEventType> SupportedEventTypes => Set<SupportedEventType>();
     public DbSet<ApplicationEventPermission> ApplicationEventPermissions => Set<ApplicationEventPermission>();
     public DbSet<WebhookSubscription> WebhookSubscriptions => Set<WebhookSubscription>();
-    public DbSet<IngestedPaymentEvent> IngestedPaymentEvents => Set<IngestedPaymentEvent>();
+    public DbSet<WebhookEventOutbox> WebhookEventOutbox => Set<WebhookEventOutbox>();
     public DbSet<WebhookDelivery> WebhookDeliveries => Set<WebhookDelivery>();
     public DbSet<DeliveryAttempt> DeliveryAttempts => Set<DeliveryAttempt>();
 
@@ -82,9 +82,9 @@ public class WebhooksContext(DbContextOptions<WebhooksContext> options) : DbCont
         });
 
         // PaymentEvent (Transactional Outbox)
-        b.Entity<IngestedPaymentEvent>(e =>
+        b.Entity<WebhookEventOutbox>(e =>
         {
-            e.ToTable("IngestedPaymentEvents");
+            e.ToTable("WebhookEventOutbox");
             e.HasKey(x => x.PaymentEventId);
             e.Property(x => x.PaymentEventId).HasMaxLength(100);
             e.Property(x => x.EventId).HasMaxLength(255);

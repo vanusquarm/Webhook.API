@@ -10,7 +10,7 @@ namespace Webhooks.API.Services;
 /// 
 /// Uses the Transactional Outbox pattern:
 /// - Receives event from provider
-/// - Stores event in PaymentEvents table
+/// - Stores event in WebhookEventOutbox table
 /// - Returns success to provider immediately
 /// - Background EventDispatchWorker processes events asynchronously
 /// 
@@ -39,7 +39,7 @@ public class PaymentEventIngestorService(
         }
 
         // Check for duplicate (idempotency)
-        var existing = await context.IngestedPaymentEvents
+        var existing = await context.WebhookEventOutbox
             .FirstOrDefaultAsync(e => e.EventId == eventId, ct);
 
         if (existing != null)
@@ -49,7 +49,7 @@ public class PaymentEventIngestorService(
         }
 
         // Store event (Transactional Outbox)
-        var paymentEvent = new IngestedPaymentEvent
+        var paymentEvent = new WebhookEventOutbox
         {
             PaymentEventId = GenerateId("evt"),
             EventId = eventId,
@@ -61,7 +61,7 @@ public class PaymentEventIngestorService(
 
         try
         {
-            await context.IngestedPaymentEvents.AddAsync(paymentEvent, ct);
+            await context.WebhookEventOutbox.AddAsync(paymentEvent, ct);
             await context.SaveChangesAsync(ct);
 
             logger.LogInformation(
@@ -74,7 +74,7 @@ public class PaymentEventIngestorService(
         catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains("UNIQUE constraint failed") == true)
         {
             logger.LogWarning("Duplicate event {EventId} detected during insert", eventId);
-            var existing2 = await context.IngestedPaymentEvents
+            var existing2 = await context.WebhookEventOutbox
                 .FirstOrDefaultAsync(e => e.EventId == eventId, ct);
             return existing2?.PaymentEventId ?? throw new InvalidOperationException($"Failed to ingest event {eventId}", ex);
         }

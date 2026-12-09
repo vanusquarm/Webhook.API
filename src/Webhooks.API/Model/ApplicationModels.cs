@@ -88,7 +88,7 @@ public class WebhookSubscription
 /// Represents an event received from a payment provider (Transactional Outbox).
 /// Note: This is distinct from Events.PaymentEvent which is the event contract.
 /// </summary>
-public class IngestedPaymentEvent
+public class WebhookEventOutbox
 {
     public string PaymentEventId { get; set; } = string.Empty;
     public string EventId { get; set; } = string.Empty;        // Unique idempotency key
@@ -122,7 +122,7 @@ public class WebhookDelivery
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public WebhookSubscription? Subscription { get; set; }
-    public IngestedPaymentEvent? PaymentEvent { get; set; }
+    public WebhookEventOutbox? PaymentEvent { get; set; }
     public ICollection<DeliveryAttempt> Attempts { get; set; } = new List<DeliveryAttempt>();
 }
 

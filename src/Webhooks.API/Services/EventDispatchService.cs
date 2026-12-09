@@ -9,7 +9,7 @@ namespace Webhooks.API.Services;
 /// Dispatches payment events to webhook deliveries based on subscription patterns.
 /// 
 /// This service implements the Transactional Outbox pattern:
-/// 1. Payment events are stored in PaymentEvents table when received
+/// 1. Payment events are stored in WebhookEventOutbox table when received
 /// 2. This dispatcher retrieves unprocessed events
 /// 3. Matches events against subscription patterns
 /// 4. Creates WebhookDelivery records for each matching subscription
@@ -31,7 +31,7 @@ public class EventDispatchService(
         try
         {
             // Get unprocessed events (Outbox pattern)
-            var pendingEvents = await context.IngestedPaymentEvents
+            var pendingEvents = await context.WebhookEventOutbox
                 .Where(e => !e.IsProcessed)
                 .OrderBy(e => e.CreatedAt)
                 .Take(100)  // Batch size
@@ -64,7 +64,7 @@ public class EventDispatchService(
     /// <summary>
     /// Dispatches a single payment event to all matching subscriptions.
     /// </summary>
-    private async Task DispatchEventAsync(IngestedPaymentEvent paymentEvent, CancellationToken ct)
+    private async Task DispatchEventAsync(WebhookEventOutbox paymentEvent, CancellationToken ct)
     {
         // Find all active subscriptions
         var subscriptions = await context.WebhookSubscriptions

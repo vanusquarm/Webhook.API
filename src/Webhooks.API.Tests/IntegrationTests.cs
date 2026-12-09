@@ -103,11 +103,11 @@ public class WebhookSubscriptionIntegrationTests
     }
 
     [Fact]
-    public async Task IngestedPaymentEvent_TracksDeliveryStatus()
+    public async Task WebhookEventOutbox_TracksDeliveryStatus()
     {
         await using var db = CreateDbContext();
 
-        var evt = new IngestedPaymentEvent
+        var evt = new WebhookEventOutbox
         {
             PaymentEventId = Guid.NewGuid().ToString(),
             EventId = Guid.NewGuid().ToString(),
@@ -117,10 +117,10 @@ public class WebhookSubscriptionIntegrationTests
             IsProcessed = false
         };
 
-        db.IngestedPaymentEvents.Add(evt);
+        db.WebhookEventOutbox.Add(evt);
         await db.SaveChangesAsync();
 
-        var retrieved = await db.IngestedPaymentEvents.SingleOrDefaultAsync(e => e.EventId == evt.EventId);
+        var retrieved = await db.WebhookEventOutbox.SingleOrDefaultAsync(e => e.EventId == evt.EventId);
 
         Assert.NotNull(retrieved);
         Assert.Equal("status.completed.mobilemoney", retrieved.EventType);
@@ -156,7 +156,7 @@ public class WebhookSubscriptionIntegrationTests
         db.WebhookEndpoints.Add(endpoint);
         await db.SaveChangesAsync();
 
-        var evt = new IngestedPaymentEvent
+        var evt = new WebhookEventOutbox
         {
             PaymentEventId = Guid.NewGuid().ToString(),
             EventId = Guid.NewGuid().ToString(),
@@ -165,7 +165,7 @@ public class WebhookSubscriptionIntegrationTests
             CreatedAt = DateTime.UtcNow,
             IsProcessed = false
         };
-        db.IngestedPaymentEvents.Add(evt);
+        db.WebhookEventOutbox.Add(evt);
         await db.SaveChangesAsync();
 
         var subscription = new WebhookSubscription
@@ -354,7 +354,7 @@ public class WebhookSubscriptionIntegrationTests
         await using var db = CreateDbContext();
 
         var eventId = "EVT-DUP-001";
-        var evt = new IngestedPaymentEvent
+        var evt = new WebhookEventOutbox
         {
             PaymentEventId = Guid.NewGuid().ToString(),
             EventId = eventId,
@@ -364,11 +364,11 @@ public class WebhookSubscriptionIntegrationTests
             IsProcessed = false
         };
 
-        db.IngestedPaymentEvents.Add(evt);
+        db.WebhookEventOutbox.Add(evt);
         await db.SaveChangesAsync();
 
         // Attempt to add duplicate
-        var duplicate = new IngestedPaymentEvent
+        var duplicate = new WebhookEventOutbox
         {
             PaymentEventId = Guid.NewGuid().ToString(),
             EventId = eventId,
@@ -378,7 +378,7 @@ public class WebhookSubscriptionIntegrationTests
             IsProcessed = false
         };
 
-        db.IngestedPaymentEvents.Add(duplicate);
+        db.WebhookEventOutbox.Add(duplicate);
 
         // Should fail due to unique constraint on EventId
         var ex = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
