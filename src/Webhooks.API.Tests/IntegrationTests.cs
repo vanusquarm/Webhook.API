@@ -242,7 +242,7 @@ public class WebhookSubscriptionIntegrationTests
             Outcome = "failed"
         };
 
-        db.SupportedEventTypes.AddRange(evt1, evt2);
+        db.WebhookEventTypes.AddRange(evt1, evt2);
         await db.SaveChangesAsync();
 
         var app = new Application

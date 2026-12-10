@@ -418,7 +418,7 @@ public static class WebhookSubscriptionApi
         WebhooksContext context,
         CancellationToken ct)
     {
-        var eventTypes = await context.SupportedEventTypes
+        var eventTypes = await context.WebhookEventTypes
             .Where(e => e.IsEnabled)
             .OrderBy(e => e.EventType)
             .ToListAsync(ct);

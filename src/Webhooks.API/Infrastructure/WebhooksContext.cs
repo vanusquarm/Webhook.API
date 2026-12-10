@@ -7,7 +7,7 @@ public class WebhooksContext(DbContextOptions<WebhooksContext> options) : DbCont
 {
     public DbSet<Application> Applications => Set<Application>();
     public DbSet<WebhookEndpoint> WebhookEndpoints => Set<WebhookEndpoint>();
-    public DbSet<SupportedEventType> SupportedEventTypes => Set<SupportedEventType>();
+    public DbSet<SupportedEventType> WebhookEventTypes => Set<SupportedEventType>();
     public DbSet<ApplicationEventPermission> ApplicationEventPermissions => Set<ApplicationEventPermission>();
     public DbSet<WebhookSubscription> WebhookSubscriptions => Set<WebhookSubscription>();
     public DbSet<WebhookEventOutbox> WebhookEventOutbox => Set<WebhookEventOutbox>();

@@ -40,7 +40,7 @@ using (var scope = app.Services.CreateScope())
     await context.Database.EnsureCreatedAsync();
     
     // Initialize supported event types if not already present
-    if (!await context.SupportedEventTypes.AnyAsync())
+    if (!await context.WebhookEventTypes.AnyAsync())
     {
         var eventTypes = new[]
         {
@@ -54,7 +54,7 @@ using (var scope = app.Services.CreateScope())
             new SupportedEventType { EventTypeId = "evt_failed_card", EventType = "status.failed.card", Provider = "card", Outcome = "failed" },
         };
         
-        await context.SupportedEventTypes.AddRangeAsync(eventTypes);
+        await context.WebhookEventTypes.AddRangeAsync(eventTypes);
         await context.SaveChangesAsync();
     }
 }
