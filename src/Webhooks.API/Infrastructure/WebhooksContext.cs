@@ -45,7 +45,7 @@ public class WebhooksContext(DbContextOptions<WebhooksContext> options) : DbCont
         // SupportedEventType
         b.Entity<SupportedEventType>(e =>
         {
-            e.ToTable("SupportedEventTypes");
+            e.ToTable("WebhookEventTypes");
             e.HasKey(x => x.EventTypeId);
             e.Property(x => x.EventTypeId).HasMaxLength(100);
             e.Property(x => x.EventType).HasMaxLength(255);
@@ -115,7 +115,7 @@ public class WebhooksContext(DbContextOptions<WebhooksContext> options) : DbCont
         // DeliveryAttempt
         b.Entity<DeliveryAttempt>(e =>
         {
-            e.ToTable("DeliveryAttempts");
+            e.ToTable("WebhookDeliveryAttempts");
             e.HasKey(x => x.AttemptId);
             e.Property(x => x.AttemptId).HasMaxLength(100);
             e.Property(x => x.DeliveryId).HasMaxLength(100);
