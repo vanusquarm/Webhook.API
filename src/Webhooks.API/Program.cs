@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Confluent.Kafka;
 using Microsoft.EntityFrameworkCore;
 using Webhooks.API;
 using Webhooks.API.Extensions;
@@ -16,10 +17,52 @@ builder.Services.AddHttpClient("webhooks", c => c.Timeout = TimeSpan.FromSeconds
 
 builder.Services.AddScoped<EventDispatchService>();
 builder.Services.AddScoped<PaymentEventIngestorService>();
+builder.Services.AddScoped<ReplayService>();
+builder.Services.AddScoped<RetentionService>();
 
-// Background workers for event dispatch and delivery
-builder.Services.AddHostedService<EventDispatchWorker>();
+var brokerProvider = builder.Configuration["Broker:Provider"]?.Trim().ToLowerInvariant();
+var usesExternalBroker = false;
+
+switch (brokerProvider)
+{
+    case "kafka":
+        usesExternalBroker = true;
+        var kafkaBootstrapServers = builder.Configuration["Kafka:BootstrapServers"] ?? "localhost:9092";
+        var kafkaProducerConfig = new ProducerConfig
+        {
+            BootstrapServers = kafkaBootstrapServers,
+            SecurityProtocol = SecurityProtocol.SaslSsl,
+            SaslMechanism = SaslMechanism.ScramSha256,
+            SaslUsername = builder.Configuration["Kafka:SaslUsername"],
+            SaslPassword = builder.Configuration["Kafka:SaslPassword"],
+            SslCaLocation = builder.Configuration["Kafka:SslCaLocation"],
+            Acks = Acks.All,
+            EnableIdempotence = true,
+            LingerMs = 5,
+            CompressionType = CompressionType.Snappy
+        };
+        builder.Services.AddSingleton<IProducer<string, string>>(_ => new ProducerBuilder<string, string>(kafkaProducerConfig).Build());
+        builder.Services.AddSingleton<IEventPublisher, KafkaEventPublisher>();
+        builder.Services.AddHostedService<KafkaEventDispatchWorker>();
+        break;
+
+    case "rabbitmq":
+        usesExternalBroker = true;
+        builder.Services.AddSingleton<IEventPublisher, RabbitMqEventPublisher>();
+        builder.Services.AddHostedService<RabbitMqEventDispatchWorker>();
+        break;
+
+    default:
+        builder.Services.AddHostedService<EventDispatchWorker>();
+        break;
+}
+
+// Background workers for broker publication, delivery, replay, and retention
+if (usesExternalBroker)
+    builder.Services.AddHostedService<BrokerOutboxPublisher>();
 builder.Services.AddHostedService<WebhookDeliveryWorker>();
+builder.Services.AddHostedService<ReplayWorker>();
+builder.Services.AddHostedService<RetentionWorker>();
 
 builder.Services.AddAuthentication("Bearer")
     .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, SimpleTokenAuthHandler>("Bearer", null);
@@ -38,6 +81,7 @@ using (var scope = app.Services.CreateScope())
 {
     var context = scope.ServiceProvider.GetRequiredService<WebhooksContext>();
     await context.Database.EnsureCreatedAsync();
+    await SqliteSchemaCompatibility.EnsureAsync(context);
     
     // Initialize supported event types if not already present
     if (!await context.WebhookEventTypes.AnyAsync())
@@ -68,16 +112,16 @@ app.MapWebhookSubscriptionApi();
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapPost("/dev/receiver", async (HttpRequest req, IConfiguration cfg, ILogger<Program> log) =>
-    {
-        using var reader = new StreamReader(req.Body);
-        var body = await reader.ReadToEndAsync();
-        var secret = cfg["Webhooks:DevReceiverSecret"];
-        var valid = string.IsNullOrEmpty(secret)
-            || req.Headers["Webhook-Signature"] == WebhookSecurity.Sign(secret, long.Parse(req.Headers["Webhook-Timestamp"]!), body);
-        log.LogInformation("Webhook {Id} signature valid={Valid}: {Body}", req.Headers["Webhook-Id"], valid, body);
-        return valid ? Results.Ok() : Results.Unauthorized();
-    });
+    // app.MapPost("/dev/receiver", async (HttpRequest req, IConfiguration cfg, ILogger<Program> log) =>
+    // {
+    //     using var reader = new StreamReader(req.Body);
+    //     var body = await reader.ReadToEndAsync();
+    //     var secret = cfg["Webhooks:DevReceiverSecret"];
+    //     var valid = string.IsNullOrEmpty(secret)
+    //         || req.Headers["Webhook-Signature"] == WebhookSecurity.Sign(secret, long.Parse(req.Headers["Webhook-Timestamp"]!), body);
+    //     log.LogInformation("Webhook {Id} signature valid={Valid}: {Body}", req.Headers["Webhook-Id"], valid, body);
+    //     return valid ? Results.Ok() : Results.Unauthorized();
+    // });
 }
 
 app.Run();

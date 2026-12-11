@@ -30,30 +30,55 @@ public class EventDispatchService(
     {
         try
         {
-            // Get unprocessed events (Outbox pattern)
             var pendingEvents = await context.WebhookEventOutbox
                 .Where(e => !e.IsProcessed)
                 .OrderBy(e => e.CreatedAt)
-                .Take(100)  // Batch size
+                .Take(500)
                 .ToListAsync(ct);
 
-            if (!pendingEvents.Any())
+            if (pendingEvents.Count == 0)
                 return;
 
-            logger.LogDebug("Processing {Count} pending payment events", pendingEvents.Count);
+            var subscriptions = await context.WebhookSubscriptions
+                .Include(s => s.Endpoint)
+                .Include(s => s.Application)
+                .Where(s => s.IsActive && s.Application!.IsEnabled)
+                .AsNoTracking()
+                .ToListAsync(ct);
+
+            var now = DateTime.UtcNow;
+            var deliveries = new List<WebhookDelivery>();
 
             foreach (var paymentEvent in pendingEvents)
             {
-                try
+                var matches = subscriptions
+                    .Where(s => WildcardEventMatcher.Matches(s.EventPattern, paymentEvent.EventType));
+
+                foreach (var subscription in matches)
                 {
-                    await DispatchEventAsync(paymentEvent, ct);
+                    deliveries.Add(new WebhookDelivery
+                    {
+                        DeliveryId = GenerateId("del"),
+                        SubscriptionId = subscription.SubscriptionId,
+                        PaymentEventId = paymentEvent.PaymentEventId,
+                        ApplicationId = subscription.ApplicationId,
+                        EndpointId = subscription.EndpointId,
+                        IsSuccessful = false,
+                        AttemptCount = 0,
+                        CreatedAt = now
+                    });
                 }
-                catch (Exception ex)
-                {
-                    logger.LogError(ex, "Failed to dispatch payment event {EventId}", paymentEvent.EventId);
-                    // Continue processing other events
-                }
+
+                paymentEvent.IsProcessed = true;
+                paymentEvent.ProcessedAt = now;
             }
+
+            await context.WebhookDeliveries.AddRangeAsync(deliveries, ct);
+            await context.SaveChangesAsync(ct);
+
+            logger.LogDebug(
+                "Dispatched {EventCount} pending events into {DeliveryCount} deliveries",
+                pendingEvents.Count, deliveries.Count);
         }
         catch (Exception ex)
         {
@@ -61,75 +86,53 @@ public class EventDispatchService(
         }
     }
 
-    /// <summary>
-    /// Dispatches a single payment event to all matching subscriptions.
-    /// </summary>
-    private async Task DispatchEventAsync(WebhookEventOutbox paymentEvent, CancellationToken ct)
+    public async Task DispatchEventAsync(string paymentEventId, CancellationToken ct = default)
     {
-        // Find all active subscriptions
+        var paymentEvent = await context.WebhookEventOutbox
+            .FirstOrDefaultAsync(
+                e => e.PaymentEventId == paymentEventId || e.EventId == paymentEventId,
+                ct);
+
+        if (paymentEvent == null)
+        {
+            logger.LogWarning("Broker event {EventIdentifier} was not found in the outbox", paymentEventId);
+            return;
+        }
+
+        if (paymentEvent.IsProcessed)
+            return;
+
         var subscriptions = await context.WebhookSubscriptions
             .Include(s => s.Endpoint)
             .Include(s => s.Application)
             .Where(s => s.IsActive && s.Application!.IsEnabled)
+            .AsNoTracking()
             .ToListAsync(ct);
 
-        // Filter subscriptions matching the event pattern
-        var matchingSubscriptions = subscriptions
+        var matches = subscriptions
             .Where(s => WildcardEventMatcher.Matches(s.EventPattern, paymentEvent.EventType))
             .ToList();
 
-        if (!matchingSubscriptions.Any())
+        var deliveries = matches.Select(subscription => new WebhookDelivery
         {
-            logger.LogInformation(
-                "No matching subscriptions for event {EventId} of type {EventType}",
-                paymentEvent.EventId, paymentEvent.EventType);
+            DeliveryId = GenerateId("del"),
+            SubscriptionId = subscription.SubscriptionId,
+            PaymentEventId = paymentEvent.PaymentEventId,
+            ApplicationId = subscription.ApplicationId,
+            EndpointId = subscription.EndpointId,
+            IsSuccessful = false,
+            AttemptCount = 0,
+            CreatedAt = DateTime.UtcNow
+        }).ToList();
 
-            // Mark as processed even with no subscribers
-            paymentEvent.IsProcessed = true;
-            paymentEvent.ProcessedAt = DateTime.UtcNow;
-            context.Update(paymentEvent);
-            await context.SaveChangesAsync(ct);
-            return;
-        }
-
-        logger.LogInformation(
-            "Found {Count} matching subscriptions for event {EventId} of type {EventType}",
-            matchingSubscriptions.Count, paymentEvent.EventId, paymentEvent.EventType);
-
-        // Create independent delivery record for each subscription
-        var deliveries = new List<WebhookDelivery>();
-        foreach (var subscription in matchingSubscriptions)
-        {
-            var delivery = new WebhookDelivery
-            {
-                DeliveryId = GenerateId("del"),
-                SubscriptionId = subscription.SubscriptionId,
-                PaymentEventId = paymentEvent.PaymentEventId,
-                ApplicationId = subscription.ApplicationId,
-                EndpointId = subscription.EndpointId,
-                IsSuccessful = false,
-                AttemptCount = 0,
-                CreatedAt = DateTime.UtcNow
-            };
-
-            deliveries.Add(delivery);
-            logger.LogDebug(
-                "Created delivery {DeliveryId} for subscription {SubscriptionId} to endpoint {EndpointId}",
-                delivery.DeliveryId, subscription.SubscriptionId, subscription.EndpointId);
-        }
-
-        // Persist all deliveries and mark event as processed
         await context.WebhookDeliveries.AddRangeAsync(deliveries, ct);
-        
         paymentEvent.IsProcessed = true;
         paymentEvent.ProcessedAt = DateTime.UtcNow;
-        context.Update(paymentEvent);
-
         await context.SaveChangesAsync(ct);
 
-        logger.LogInformation(
-            "Dispatched event {EventId} to {Count} subscriptions",
-            paymentEvent.EventId, deliveries.Count);
+        logger.LogDebug(
+            "Broker event {EventIdentifier} dispatched into {DeliveryCount} deliveries",
+            paymentEventId, deliveries.Count);
     }
 
     private static string GenerateId(string prefix) =>

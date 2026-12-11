@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Webhooks.API.Infrastructure;
 using Webhooks.API.Model;
 using Webhooks.API.Services;
@@ -125,6 +127,30 @@ public class WebhookSubscriptionIntegrationTests
         Assert.NotNull(retrieved);
         Assert.Equal("status.completed.mobilemoney", retrieved.EventType);
         Assert.False(retrieved.IsProcessed);
+    }
+
+    [Fact]
+    public async Task DispatchEventAsync_ResolvesExternalEventId()
+    {
+        await using var db = CreateDbContext();
+
+        var evt = new WebhookEventOutbox
+        {
+            PaymentEventId = "evt_internal",
+            EventId = "channelreference_002",
+            EventType = "status.completed.mobilemoney",
+            Payload = "{}",
+            CreatedAt = DateTime.UtcNow,
+            IsProcessed = false
+        };
+        db.WebhookEventOutbox.Add(evt);
+        await db.SaveChangesAsync();
+
+        var dispatcher = new EventDispatchService(db, NullLogger<EventDispatchService>.Instance);
+        await dispatcher.DispatchEventAsync("channelreference_002");
+
+        var dispatchedEvent = await db.WebhookEventOutbox.SingleAsync(e => e.EventId == "channelreference_002");
+        Assert.True(dispatchedEvent.IsProcessed);
     }
 
     [Fact]
@@ -340,6 +366,157 @@ public class WebhookSubscriptionIntegrationTests
         Assert.Equal(2, appSubscriptions.Count);
         Assert.Contains(appSubscriptions, s => s.EventPattern == "status.completed.*");
         Assert.Contains(appSubscriptions, s => s.EventPattern == "status.failed.card");
+    }
+
+    [Fact]
+    public async Task ReplayJob_CreatesNewDeliveriesLinkedToReplay()
+    {
+        await using var db = CreateDbContext();
+
+        var app = new Application
+        {
+            ApplicationId = "APP-REPLAY",
+            Name = "Replay App",
+            IsEnabled = true,
+            SigningSecret = WebhookSecurity.GenerateSecret()
+        };
+        var endpoint = new WebhookEndpoint
+        {
+            EndpointId = "END-REPLAY",
+            ApplicationId = app.ApplicationId,
+            CallbackUrl = "https://example.com/replay",
+            IsActive = true
+        };
+        var subscription = new WebhookSubscription
+        {
+            SubscriptionId = "SUB-REPLAY",
+            ApplicationId = app.ApplicationId,
+            EndpointId = endpoint.EndpointId,
+            EventPattern = "status.completed.*",
+            IsActive = true
+        };
+        var paymentEvent = new WebhookEventOutbox
+        {
+            PaymentEventId = "EVT-REPLAY",
+            EventId = "PROVIDER-EVT-REPLAY",
+            EventType = "status.completed.mobilemoney",
+            Payload = "{\"amount\":100}",
+            IsProcessed = true,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        db.Applications.Add(app);
+        db.WebhookEndpoints.Add(endpoint);
+        db.WebhookSubscriptions.Add(subscription);
+        db.WebhookEventOutbox.Add(paymentEvent);
+        await db.SaveChangesAsync();
+
+        var replay = new ReplayService(db, NullLogger<ReplayService>.Instance);
+        var job = await replay.CreateJobAsync(new ReplayRequest
+        {
+            EventType = paymentEvent.EventType,
+            ApplicationId = app.ApplicationId,
+            SubscriptionId = subscription.SubscriptionId,
+            MaxEvents = 10
+        });
+
+        await replay.ExecutePendingJobsAsync();
+
+        var completed = await db.WebhookReplayJobs.SingleAsync(j => j.ReplayJobId == job.ReplayJobId);
+        var delivery = await db.WebhookDeliveries.SingleAsync(d => d.PaymentEventId == paymentEvent.PaymentEventId);
+
+        Assert.Equal("Completed", completed.Status);
+        Assert.Equal(1, completed.MatchedEventCount);
+        Assert.Equal(1, completed.CreatedDeliveryCount);
+        Assert.Equal(job.ReplayJobId, delivery.ReplayJobId);
+    }
+
+    [Fact]
+    public async Task Retention_RemovesExpiredAttemptsButKeepsRecentAttempts()
+    {
+        await using var db = CreateDbContext();
+
+        var app = new Application
+        {
+            ApplicationId = "APP-RETENTION",
+            Name = "Retention App",
+            SigningSecret = "test-secret",
+            IsEnabled = true
+        };
+        var endpoint = new WebhookEndpoint
+        {
+            EndpointId = "END-RETENTION",
+            ApplicationId = app.ApplicationId,
+            CallbackUrl = "https://example.com/retention",
+            IsActive = true
+        };
+        var subscription = new WebhookSubscription
+        {
+            SubscriptionId = "SUB-RETENTION",
+            ApplicationId = app.ApplicationId,
+            EndpointId = endpoint.EndpointId,
+            EventPattern = "status.*.*",
+            IsActive = true
+        };
+        var paymentEvent = new WebhookEventOutbox
+        {
+            PaymentEventId = "EVT-RETENTION",
+            EventId = "PROVIDER-EVT-RETENTION",
+            EventType = "status.completed.mobilemoney",
+            Payload = "{}",
+            IsProcessed = true
+        };
+        var delivery = new WebhookDelivery
+        {
+            DeliveryId = "DEL-RETENTION",
+            SubscriptionId = subscription.SubscriptionId,
+            PaymentEventId = paymentEvent.PaymentEventId,
+            ApplicationId = app.ApplicationId,
+            EndpointId = endpoint.EndpointId,
+            IsSuccessful = false,
+            AttemptCount = 2,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        db.Applications.Add(app);
+        db.WebhookEndpoints.Add(endpoint);
+        db.WebhookSubscriptions.Add(subscription);
+        db.WebhookEventOutbox.Add(paymentEvent);
+        db.WebhookDeliveries.Add(delivery);
+        await db.SaveChangesAsync();
+
+        var oldAttempt = new DeliveryAttempt
+        {
+            AttemptId = "ATT-OLD",
+            DeliveryId = "DEL-RETENTION",
+            HttpStatusCode = 500,
+            CreatedAt = DateTime.UtcNow.AddDays(-31)
+        };
+        var recentAttempt = new DeliveryAttempt
+        {
+            AttemptId = "ATT-RECENT",
+            DeliveryId = "DEL-RETENTION",
+            HttpStatusCode = 200,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        db.DeliveryAttempts.AddRange(oldAttempt, recentAttempt);
+        await db.SaveChangesAsync();
+
+        var settings = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Retention:AttemptRetentionDays"] = "30",
+                ["Retention:DeliveryRetentionDays"] = "90",
+                ["Retention:EventRetentionDays"] = "365"
+            })
+            .Build();
+        var retention = new RetentionService(db, settings, NullLogger<RetentionService>.Instance);
+
+        await retention.ApplyRetentionAsync();
+
+        Assert.False(await db.DeliveryAttempts.AnyAsync(a => a.AttemptId == oldAttempt.AttemptId));
+        Assert.True(await db.DeliveryAttempts.AnyAsync(a => a.AttemptId == recentAttempt.AttemptId));
     }
 
     // Note: Idempotency testing relies on database-level unique constraints.

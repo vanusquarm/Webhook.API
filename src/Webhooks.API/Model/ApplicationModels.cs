@@ -97,6 +97,7 @@ public class WebhookEventOutbox
     public bool IsProcessed { get; set; } = false;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? ProcessedAt { get; set; }
+    public DateTime? PublishedAt { get; set; }
 
     public ICollection<WebhookDelivery> Deliveries { get; set; } = new List<WebhookDelivery>();
 }
@@ -120,6 +121,7 @@ public class WebhookDelivery
     public DateTime? NextRetryAt { get; set; }
     public DateTime? LastAttemptAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public string? ReplayJobId { get; set; }
 
     public WebhookSubscription? Subscription { get; set; }
     public WebhookEventOutbox? PaymentEvent { get; set; }
@@ -142,4 +144,22 @@ public class DeliveryAttempt
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public WebhookDelivery? Delivery { get; set; }
+}
+
+public class WebhookReplayJob
+{
+    public string ReplayJobId { get; set; } = string.Empty;
+    public string Status { get; set; } = "Pending";
+    public DateTime? FromCreatedAt { get; set; }
+    public DateTime? ToCreatedAt { get; set; }
+    public string? EventType { get; set; }
+    public string? ApplicationId { get; set; }
+    public string? SubscriptionId { get; set; }
+    public int MaxEvents { get; set; } = 10000;
+    public int MatchedEventCount { get; set; }
+    public int CreatedDeliveryCount { get; set; }
+    public string? ErrorMessage { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? StartedAt { get; set; }
+    public DateTime? CompletedAt { get; set; }
 }

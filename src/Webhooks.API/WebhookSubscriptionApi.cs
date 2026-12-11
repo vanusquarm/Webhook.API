@@ -47,6 +47,10 @@ public static class WebhookSubscriptionApi
         // Supported Event Types (reference)
         api.MapGet("/event-types", ListSupportedEventTypesAsync);
 
+        // Event replay
+        api.MapPost("/replay", CreateReplayJobAsync);
+        api.MapGet("/replay/{replayJobId}", GetReplayJobAsync);
+
         return api;
     }
 
@@ -412,6 +416,32 @@ public static class WebhookSubscriptionApi
         {
             return Results.BadRequest(ex.Message);
         }
+    }
+
+    private static async Task<IResult> CreateReplayJobAsync(
+        ReplayRequest request,
+        ReplayService replay,
+        CancellationToken ct)
+    {
+        try
+        {
+            var job = await replay.CreateJobAsync(request, ct);
+            return Results.Accepted($"/api/webhooks/replay/{job.ReplayJobId}", job);
+        }
+        catch (ArgumentException ex)
+        {
+            return Results.BadRequest(ex.Message);
+        }
+    }
+
+    private static async Task<IResult> GetReplayJobAsync(
+        string replayJobId,
+        WebhooksContext context,
+        CancellationToken ct)
+    {
+        var job = await context.WebhookReplayJobs
+            .FirstOrDefaultAsync(j => j.ReplayJobId == replayJobId, ct);
+        return job == null ? Results.NotFound() : Results.Ok(job);
     }
 
     private static async Task<IResult> ListSupportedEventTypesAsync(

@@ -13,6 +13,7 @@ public class WebhooksContext(DbContextOptions<WebhooksContext> options) : DbCont
     public DbSet<WebhookEventOutbox> WebhookEventOutbox => Set<WebhookEventOutbox>();
     public DbSet<WebhookDelivery> WebhookDeliveries => Set<WebhookDelivery>();
     public DbSet<DeliveryAttempt> DeliveryAttempts => Set<DeliveryAttempt>();
+    public DbSet<WebhookReplayJob> WebhookReplayJobs => Set<WebhookReplayJob>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -90,6 +91,7 @@ public class WebhooksContext(DbContextOptions<WebhooksContext> options) : DbCont
             e.Property(x => x.EventId).HasMaxLength(255);
             e.Property(x => x.EventType).HasMaxLength(255);
             e.Property(x => x.Payload).HasColumnType("TEXT");
+            e.HasIndex(x => new { x.IsProcessed, x.PublishedAt, x.CreatedAt });
             e.HasIndex(x => x.EventId).IsUnique();
             e.HasIndex(x => new { x.IsProcessed, x.CreatedAt });
             e.HasMany(x => x.Deliveries).WithOne(x => x.PaymentEvent).HasForeignKey(x => x.PaymentEventId);
@@ -105,11 +107,26 @@ public class WebhooksContext(DbContextOptions<WebhooksContext> options) : DbCont
             e.Property(x => x.PaymentEventId).HasMaxLength(100);
             e.Property(x => x.ApplicationId).HasMaxLength(100);
             e.Property(x => x.EndpointId).HasMaxLength(100);
+            e.Property(x => x.ReplayJobId).HasMaxLength(100);
             e.HasIndex(x => x.SubscriptionId);
             e.HasIndex(x => x.PaymentEventId);
             e.HasIndex(x => x.ApplicationId);
             e.HasIndex(x => new { x.IsSuccessful, x.NextRetryAt });
             e.HasMany(x => x.Attempts).WithOne(x => x.Delivery).HasForeignKey(x => x.DeliveryId);
+        });
+
+        // Replay job
+        b.Entity<WebhookReplayJob>(e =>
+        {
+            e.ToTable("WebhookReplayJobs");
+            e.HasKey(x => x.ReplayJobId);
+            e.Property(x => x.ReplayJobId).HasMaxLength(100);
+            e.Property(x => x.Status).HasMaxLength(30);
+            e.Property(x => x.EventType).HasMaxLength(255);
+            e.Property(x => x.ApplicationId).HasMaxLength(100);
+            e.Property(x => x.SubscriptionId).HasMaxLength(100);
+            e.Property(x => x.ErrorMessage).HasMaxLength(2000);
+            e.HasIndex(x => new { x.Status, x.CreatedAt });
         });
 
         // DeliveryAttempt
